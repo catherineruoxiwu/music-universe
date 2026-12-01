@@ -10,14 +10,31 @@ It opens on a demo library. To see your own, export your library from the Music 
 
 ## What you can do
 
-- **Universe**: an interactive map of everyone credited in the library. Filter by role, show only people shared between artists, search for a name, and select anyone to see the works that connect them.
-- **Library**: every song with what was found for it. Exclude a song from the analysis, confirm or reject a doubtful match, or look a song up again.
-- **Insights**: coverage, top creators, genres, release decades, and "hidden connections" — people who link different artists in the library.
-- **Share**: a poster of your universe, saved as a PNG.
+### Universe
 
-| Library | Insights | Share |
-| --- | --- | --- |
-| ![The Library page: a list of songs with their match status](docs/library.png) | ![The Insights page: coverage bars and top creators](docs/insights.png) | ![The Share page: a poster of the map with its options](docs/share.png) |
+An interactive map of everyone credited in the library. Filter by role, show only people shared between artists, search for a name, and select anyone to see the works that connect them.
+
+![The Universe page, zoomed in until the names show](docs/universe.png)
+
+### Library
+
+Every song with what was found for it. Exclude a song from the analysis, confirm or reject a doubtful match, or look a song up again.
+
+![The Library page: a list of songs with their match status](docs/library.png)
+
+### Insights
+
+Coverage, top creators, genres, release decades, and "hidden connections" — people who link different artists in the library.
+
+![The Insights page: coverage bars and top creators](docs/insights.png)
+
+### Share
+
+A poster of your universe, saved as a PNG.
+
+![The Share page: a poster of the map with its options](docs/share.png)
+
+### On a phone
 
 It works on a computer (navigation on the left) and on a phone (tabs along the bottom).
 
