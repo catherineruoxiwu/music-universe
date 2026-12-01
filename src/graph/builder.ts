@@ -3,7 +3,15 @@ import { GRAPHED, ROLES, bit, isGraphed, ordinal, type Role } from '../model/typ
 import { GraphEdge, GraphNode, UniverseGraph } from './graph';
 
 const MIN_RADIUS = 9;
-const MAX_RADIUS = 46;
+const MAX_RADIUS = 22;
+
+/**
+ * How large to draw someone credited on this many works. It grows by the same step each time
+ * the number doubles, and stops at about two and a half times the smallest: enough to tell who
+ * is everywhere in a library, without an artist with fifty songs becoming a disc that covers
+ * the people around them.
+ */
+const radiusFor = (works: number): number => Math.min(MIN_RADIUS + 3 * Math.log2(Math.max(works, 1)), MAX_RADIUS);
 
 /**
  * Projects credits onto a people graph.
@@ -110,7 +118,7 @@ export function buildGraph(data: AnalysisData): UniverseGraph {
       itemIds.filter((itemId) => data.itemsById.get(itemId)?.kind === 'SONG').length,
       itemIds.filter((itemId) => data.itemsById.get(itemId)?.kind === 'ALBUM').length,
       primary,
-      Math.min(MIN_RADIUS + 5.5 * Math.sqrt(itemIds.length - 1), MAX_RADIUS),
+      radiusFor(itemIds.length),
     );
   });
 

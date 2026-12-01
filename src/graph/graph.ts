@@ -1,5 +1,4 @@
 import { GRAPHED, bit, roleName, type Role } from '../model/types';
-import { shapeOf } from './shape';
 
 /** One person or group. A creator is a single node no matter how many roles they hold. */
 export class GraphNode {
@@ -11,8 +10,6 @@ export class GraphNode {
   readonly roleLine: string;
   /** The name as drawn on the map, shortened if very long. */
   readonly label: string;
-  /** Which outline this creator is drawn with (see shape.ts). Follows from the id, so it never changes. */
-  readonly shape: number;
 
   constructor(
     readonly index: number,
@@ -35,7 +32,6 @@ export class GraphNode {
     this.roles = GRAPHED.filter((role) => (roleMask & bit(role)) !== 0);
     this.roleLine = this.roles.map(roleName).join(' · ');
     this.label = name.length <= MAX_LABEL ? name : name.slice(0, MAX_LABEL - 1).trimEnd() + '…';
-    this.shape = shapeOf(id);
   }
 
   get itemCount(): number {

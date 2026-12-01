@@ -724,13 +724,12 @@ button.row-main:focus-visible {
   color: var(--text-secondary);
 }
 
-/* A pebble, like the people on the map, not a disc. */
 .dot {
   display: inline-block;
   flex: none;
-  width: 10px;
+  width: 9px;
   height: 9px;
-  border-radius: 58% 42% 52% 48% / 46% 56% 44% 54%;
+  border-radius: 50%;
   background: var(--dot);
 }
 

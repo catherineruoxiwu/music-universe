@@ -2,7 +2,6 @@ import { Camera, type Insets } from '../graph/camera';
 import { GraphVisibility, isDefaultFilter, linkedWorks, type GraphFilter } from '../graph/graph';
 import { GraphPainter } from '../graph/painter';
 import type { UniverseSnapshot } from '../graph/snapshot';
-import { traceShape } from '../graph/shape';
 import { SANS, type PosterTheme } from '../graph/theme';
 import { GRAPHED, rolePlural } from '../model/types';
 
@@ -135,13 +134,12 @@ export function drawPoster(ctx: CanvasRenderingContext2D, spec: PosterSpec, widt
 
   const drawLegend = (startX: number, baseline: number) => {
     let x = startX;
-    legendRoles.forEach((role, k) => {
+    legendRoles.forEach((role) => {
       const dotX = x + 9 * t;
-      // The same pebbles the map is drawn with, a different one per role.
       words.push(() => {
         ctx.fillStyle = theme.style.roleColors[role];
         ctx.beginPath();
-        traceShape(ctx, k * 5 + 2, dotX, baseline - 9 * t, 9 * t);
+        ctx.arc(dotX, baseline - 9 * t, 9 * t, 0, Math.PI * 2);
         ctx.fill();
       });
       x += 30 * t;

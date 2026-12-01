@@ -1,7 +1,6 @@
 import { type Role } from '../model/types';
 import { segmentIntersectsRect, type Camera, type Rect } from './camera';
-import type { GraphNode, GraphVisibility } from './graph';
-import { traceShape } from './shape';
+import type { GraphVisibility } from './graph';
 import type { UniverseSnapshot } from './snapshot';
 
 /** Colours for one rendering of the graph. The screen and each poster theme supply their own. */
@@ -67,18 +66,18 @@ export interface DrawOptions {
 
 const EVERYWHERE: Rect = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
 
-/** Below this many layout pixels a node is a dot, and gets neither an outline of its own nor a halo. */
+/** Below this many layout pixels a node is a dot: too small for a shaded edge to show. */
 const DOT = 3;
 /** From this size up, a creator with several roles shows all of them. */
 const LAYERED = 5;
-/** How far each further role reaches beyond the one inside it, in layout pixels. */
-const LAYER = 2.4;
+/** How much of a node's radius is solid colour. From there outwards it fades. */
+const CORE = 0.5;
 
-/** How many roles a node drawn `r` across shows around its own colour. */
-const layersOf = (node: GraphNode, r: number, d: number): number => (r >= LAYERED * d ? node.roles.length - 1 : 0);
-
-/** Where a node drawn `r` across ends, its outer roles included. Names and rings go beyond this. */
-const reachOf = (node: GraphNode, r: number, d: number): number => r + layersOf(node, r, d) * LAYER * d;
+/**
+ * Where a node drawn `r` across has faded out completely. It has no drawn edge: it is solid in
+ * the middle and thins out past its nominal radius, where it is a little under half as strong.
+ */
+const reachOf = (r: number, d: number): number => r * 1.4 + 1.5 * d;
 
 /**
  * Draws a snapshot through a camera. Used by both the interactive map and the poster renderer, so
@@ -148,9 +147,9 @@ export class GraphPainter {
 
       const emphasis = options.emphasisRole;
       const fillRole = emphasis !== null && node.hasRole(emphasis) ? emphasis : node.primaryRole;
-      ctx.fillStyle = this.style.roleColors[fillRole];
+      const color = this.style.roleColors[fillRole];
       if (r < DOT * d) {
-        // Too small for an outline to show, so a dot, but with the same soft edge as the rest.
+        ctx.fillStyle = color;
         ctx.globalAlpha = alpha * 0.2;
         ctx.beginPath();
         ctx.arc(sx, sy, r * 1.3 + 2 * d, 0, Math.PI * 2);
@@ -160,28 +159,24 @@ export class GraphPainter {
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        const layers = layersOf(node, r, d);
-        // A wash of the same colour around it, so the edge is soft and not cut out.
-        ctx.globalAlpha = alpha * 0.2;
-        ctx.beginPath();
-        traceShape(ctx, node.shape, sx, sy, (r + layers * LAYER * d) * 1.3 + 2 * d);
-        ctx.fill();
-        // A creator with several roles is still one node: its middle shows the main role, and
-        // each other role lies around it like a ring in a tree, the outermost drawn first.
-        if (layers > 0) {
-          const others = node.roles.filter((role) => role !== fillRole);
-          ctx.globalAlpha = alpha;
-          for (let k = others.length; k >= 1; k--) {
-            ctx.fillStyle = this.style.roleColors[others[k - 1]];
-            ctx.beginPath();
-            traceShape(ctx, node.shape, sx, sy, r + k * LAYER * d);
-            ctx.fill();
-          }
-          ctx.fillStyle = this.style.roleColors[fillRole];
-        }
+        // A round node with no edge to speak of: solid in the middle, fading out around it.
+        // A creator with several roles is still one node. Its middle is the main role, and the
+        // colour turns into each of the others in turn on the way out.
+        const reach = reachOf(r, d);
+        const core = (CORE * r) / reach;
+        const others = r >= LAYERED * d ? node.roles.filter((role) => role !== fillRole) : [];
+        const gradient = ctx.createRadialGradient(sx, sy, 0, sx, sy, reach);
+        gradient.addColorStop(0, color);
+        gradient.addColorStop(core, color);
+        others.forEach((role, k) => {
+          const t = (k + 1) / (others.length + 1);
+          gradient.addColorStop(core + (1 - core) * t, faded(this.style.roleColors[role], 1 - t));
+        });
+        gradient.addColorStop(1, faded(others.length > 0 ? this.style.roleColors[others[others.length - 1]] : color, 0));
+        ctx.fillStyle = gradient;
         ctx.globalAlpha = alpha;
         ctx.beginPath();
-        traceShape(ctx, node.shape, sx, sy, r);
+        ctx.arc(sx, sy, reach, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -190,7 +185,7 @@ export class GraphPainter {
         ctx.strokeStyle = this.style.selection;
         ctx.lineWidth = (i === focus?.ring ? 2 : 1.5) * d;
         ctx.beginPath();
-        traceShape(ctx, node.shape, sx, sy, reachOf(node, r, d) + 6 * d);
+        ctx.arc(sx, sy, reachOf(r, d) + 3 * d, 0, Math.PI * 2);
         ctx.stroke();
       }
       nodesDrawn++;
@@ -227,7 +222,7 @@ export class GraphPainter {
       const r = blob.radius * camera.scale;
       const gradient = ctx.createRadialGradient(x, y, 0, x, y, r);
       gradient.addColorStop(0, this.style.glow);
-      gradient.addColorStop(1, transparent(this.style.glow));
+      gradient.addColorStop(1, faded(this.style.glow, 0));
       ctx.fillStyle = gradient;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -297,7 +292,7 @@ export class GraphPainter {
           this.widths.set(name, width);
         }
         const half = width / 2 + 6 * d;
-        const top = sy + reachOf(node, r, d) + 4 * d;
+        const top = sy + r * 1.15 + 4 * d;
         const withRoles = options.showRoleLine && r >= 14 * d;
         const rect: Rect = {
           left: sx - half,
@@ -337,8 +332,8 @@ function intersects(a: Rect, b: Rect): boolean {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
-/** The same colour at zero opacity, so a gradient fades out without shifting hue. */
-function transparent(hex: string): string {
+/** A colour at this opacity. At zero it lets a gradient fade out without shifting hue. */
+function faded(hex: string, opacity: number): string {
   const value = parseInt(hex.slice(1), 16);
-  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, 0)`;
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${opacity})`;
 }
