@@ -1,7 +1,12 @@
 import type { GraphStyle } from './painter';
 
-export const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
-export const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif';
+/**
+ * One typeface for everything, on the page and on posters: Helvetica Neue, or Arial where a
+ * device has none. The names after those are for Chinese, which neither has characters for:
+ * PingFang on Apple devices, Microsoft YaHei on Windows, Noto elsewhere. Keep in step with
+ * --sans in styles.css.
+ */
+export const SANS = '"Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif';
 
 /** The map as shown on screen. Keep in step with the custom properties in styles.css. */
 export const SCREEN_STYLE: GraphStyle = {

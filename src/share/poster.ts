@@ -2,7 +2,8 @@ import { Camera, type Insets } from '../graph/camera';
 import { GraphVisibility, isDefaultFilter, linkedWorks, type GraphFilter } from '../graph/graph';
 import { GraphPainter } from '../graph/painter';
 import type { UniverseSnapshot } from '../graph/snapshot';
-import { SERIF, SANS, type PosterTheme } from '../graph/theme';
+import { traceShape } from '../graph/shape';
+import { SANS, type PosterTheme } from '../graph/theme';
 import { GRAPHED, rolePlural } from '../model/types';
 
 export type PosterRatio = 'SQUARE' | 'STORY';
@@ -81,16 +82,22 @@ export function drawPoster(ctx: CanvasRenderingContext2D, spec: PosterSpec, widt
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
 
-  const titleFont = `${68 * t}px ${SERIF}`;
+  const titleFont = `500 ${64 * t}px ${SANS}`;
   const textFont = `${30 * t}px ${SANS}`;
   const smallFont = `${23 * t}px ${SANS}`;
   const legendFont = `${25 * t}px ${SANS}`;
-  const numberFont = `${58 * t}px ${SERIF}`;
+  const numberFont = `500 ${56 * t}px ${SANS}`;
 
+  // The words are placed first, because the map gets the room they leave, but they are drawn
+  // last: the map's glow then runs on under the title and the figures and fades out by itself,
+  // where a map cut off at the edge of its region showed that edge as a straight line.
+  const words: (() => void)[] = [];
   const text = (value: string, x: number, y: number, font: string, color: string) => {
-    ctx.font = font;
-    ctx.fillStyle = color;
-    ctx.fillText(value, x, y);
+    words.push(() => {
+      ctx.font = font;
+      ctx.fillStyle = color;
+      ctx.fillText(value, x, y);
+    });
   };
   const measure = (value: string, font: string) => {
     ctx.font = font;
@@ -128,15 +135,19 @@ export function drawPoster(ctx: CanvasRenderingContext2D, spec: PosterSpec, widt
 
   const drawLegend = (startX: number, baseline: number) => {
     let x = startX;
-    for (const role of legendRoles) {
-      ctx.fillStyle = theme.style.roleColors[role];
-      ctx.beginPath();
-      ctx.arc(x + 9 * t, baseline - 9 * t, 9 * t, 0, Math.PI * 2);
-      ctx.fill();
+    legendRoles.forEach((role, k) => {
+      const dotX = x + 9 * t;
+      // The same pebbles the map is drawn with, a different one per role.
+      words.push(() => {
+        ctx.fillStyle = theme.style.roleColors[role];
+        ctx.beginPath();
+        traceShape(ctx, k * 5 + 2, dotX, baseline - 9 * t, 9 * t);
+        ctx.fill();
+      });
       x += 30 * t;
       text(rolePlural(role), x, baseline, legendFont, theme.text);
       x += measure(rolePlural(role), legendFont) + 36 * t;
-    }
+    });
   };
 
   if (spec.showStats) {
@@ -173,7 +184,15 @@ export function drawPoster(ctx: CanvasRenderingContext2D, spec: PosterSpec, widt
   const regionTop = headerBottom;
   const regionWidth = width - margin;
   const regionHeight = footerTop - headerBottom;
-  if (graph.nodes.length === 0 || visibility.nodeCount === 0 || regionHeight <= 0) return;
+  const drawWords = () => {
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    for (const draw of words) draw();
+  };
+  if (graph.nodes.length === 0 || visibility.nodeCount === 0 || regionHeight <= 0) {
+    drawWords();
+    return;
+  }
 
   const camera = new Camera();
   camera.viewWidth = regionWidth;
@@ -196,10 +215,9 @@ export function drawPoster(ctx: CanvasRenderingContext2D, spec: PosterSpec, widt
   // The cap stops a tiny graph being blown up until three people fill the page.
   camera.fit(bounds, pad, 2.4 * u);
 
+  // Not clipped to its region: every person and name is fitted inside it, and what reaches
+  // beyond is only glow.
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, regionTop, width, regionHeight);
-  ctx.clip();
   ctx.translate(regionLeft, regionTop);
   new GraphPainter(theme.style).draw(ctx, snapshot, camera, {
     visibility,
@@ -218,4 +236,5 @@ export function drawPoster(ctx: CanvasRenderingContext2D, spec: PosterSpec, widt
     emphasisRole: spec.filter.role,
   });
   ctx.restore();
+  drawWords();
 }

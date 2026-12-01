@@ -12,8 +12,9 @@
   --danger: #f2788c;
   --veil: rgb(13 11 20 / 0.82);
 
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Noto Serif', Georgia, serif;
+  /* One typeface throughout: Helvetica Neue, or Arial where a device has none. The names after
+     those are for Chinese, which neither has characters for. Keep in step with SANS in src/graph/theme.ts. */
+  --sans: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
 
   --nav-width: 256px;
   --tabbar-height: 0px;
@@ -52,9 +53,8 @@ p {
 h1,
 .hero-title,
 .brand {
-  font-family: var(--serif);
   font-weight: 500;
-  letter-spacing: 0.005em;
+  letter-spacing: -0.005em;
 }
 
 h1 {
@@ -680,7 +680,7 @@ button.row-main:focus-visible {
   height: 64px;
   border-radius: 16px;
   font-size: 26px;
-  font-family: var(--serif);
+  font-weight: 500;
 }
 
 .badge.large.round {
@@ -724,12 +724,13 @@ button.row-main:focus-visible {
   color: var(--text-secondary);
 }
 
+/* A pebble, like the people on the map, not a disc. */
 .dot {
   display: inline-block;
   flex: none;
-  width: 9px;
+  width: 10px;
   height: 9px;
-  border-radius: 50%;
+  border-radius: 58% 42% 52% 48% / 46% 56% 44% 54%;
   background: var(--dot);
 }
 
@@ -753,7 +754,6 @@ button.row-main:focus-visible {
 }
 
 .card > h2 {
-  font-family: var(--serif);
   font-size: 19px;
   font-weight: 500;
 }
@@ -868,7 +868,6 @@ button.row-main:focus-visible {
 }
 
 .empty-state h2 {
-  font-family: var(--serif);
   font-size: 20px;
   font-weight: 500;
   color: var(--text);
@@ -929,7 +928,7 @@ button.row-main:focus-visible {
 }
 
 .stat strong {
-  font: 500 24px/1.15 var(--serif);
+  font: 500 24px/1.15 var(--sans);
 }
 
 .stat span {
@@ -1036,7 +1035,6 @@ button.bar:hover .bar-label {
 
 .dialog h2 {
   margin-bottom: 10px;
-  font-family: var(--serif);
   font-size: 20px;
   font-weight: 500;
 }
@@ -1184,7 +1182,7 @@ button.bar:hover .bar-label {
 }
 
 .card-header h2 {
-  font: 500 20px/1.25 var(--serif);
+  font: 500 20px/1.25 var(--sans);
   margin-bottom: 4px;
 }
 
