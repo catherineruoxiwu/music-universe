@@ -51,7 +51,7 @@ It works on a computer (navigation on the left) and on a phone (tabs along the b
 
 ![Choosing an exported library file, importing 30 songs, and the map filling in as they are looked up](docs/import.gif)
 
-*The lookups in this recording are played at 12 times their real speed; these 30 songs took about three minutes.*
+*The lookups in this recording are played at 12 times their real speed; these 30 songs took a little over two minutes.*
 
 To export a single playlist instead, select it in Music and use **File › Library › Export Playlist…** with the format set to XML. Files exported by iTunes on Windows have the same format.
 
