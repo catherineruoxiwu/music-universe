@@ -1,5 +1,5 @@
 import type { UserLibrary } from '../library/userLibrary';
-import { enrichSong } from './enricher';
+import { enrichSong, type KnownArtists } from './enricher';
 import { NetworkError, type MusicBrainzApi } from './musicbrainz';
 
 export type RunState =
@@ -34,6 +34,7 @@ export class EnrichmentRunner {
 
   private abort: AbortController | null = null;
   private averageMs = TYPICAL_MS;
+  private readonly artists: KnownArtists = new Map();
 
   constructor(
     private readonly library: UserLibrary,
@@ -93,7 +94,7 @@ export class EnrichmentRunner {
       this.hooks.onState();
       const started = performance.now();
       try {
-        this.library.apply(await enrichSong(api, item));
+        this.library.apply(await enrichSong(api, item, this.artists));
       } catch (error) {
         if (signal.aborted) return;
         if (error instanceof NetworkError) {

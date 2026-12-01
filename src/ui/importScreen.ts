@@ -127,7 +127,7 @@ export function createImportPage(app: App): Page {
       h(
         'p',
         { class: 'note' },
-        'The file is read by this page, on your device, and is not uploaded anywhere. To find the credits, the title, artist and album of each song are sent from your browser to MusicBrainz, a public music database.',
+        'The file is read by this page, on your device, and is not uploaded anywhere. To find the credits, the title, artist, album and length of each song are sent from your browser to MusicBrainz, a public music database.',
       ),
       store.status ? h('button', { class: 'button text', type: 'button', onClick: () => stopReplacing() }, 'Cancel') : null,
     );
@@ -251,7 +251,8 @@ export function createImportPage(app: App): Page {
     const reload = h('button', { class: 'button tonal', type: 'button', hidden: true, onClick: () => location.reload() }, 'Reload this tab');
     const results = h('div', { class: 'list' });
     const retryFailed = h('button', { class: 'button tonal', type: 'button', hidden: true, onClick: () => store.retryFailed() });
-    const actions = h('div', { class: 'button-row' }, toggle, reload, retryFailed);
+    const retryUnmatched = h('button', { class: 'button text', type: 'button', hidden: true, onClick: () => store.retryUnmatched() });
+    const actions = h('div', { class: 'button-row' }, toggle, reload, retryFailed, retryUnmatched);
     const resultsTitle = h('h2');
     const mine = chip('Your library', false, () => app.showLibrary('mine'));
     const demo = chip('Demo library', false, () => app.showLibrary('demo'));
@@ -327,7 +328,10 @@ export function createImportPage(app: App): Page {
       setWaiting(counts.remaining);
       retryFailed.hidden = counts.failed === 0;
       retryFailed.textContent = `Retry ${plural(counts.failed, 'failed lookup')}`;
-      actions.hidden = toggle.hidden && reload.hidden && retryFailed.hidden;
+      // Only once everything has had its turn, and not from a tab whose changes are not saved.
+      retryUnmatched.hidden = !finished || counts.unmatched === 0 || state === 'elsewhere';
+      retryUnmatched.textContent = `Look up ${plural(counts.unmatched, 'unmatched song')} again`;
+      actions.hidden = toggle.hidden && reload.hidden && retryFailed.hidden && retryUnmatched.hidden;
       resultsTitle.textContent = finished ? 'Results' : 'Results so far';
 
       mine.setAttribute('aria-pressed', String(store.showing === 'mine'));

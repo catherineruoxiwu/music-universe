@@ -18,6 +18,7 @@ const METHODS: Record<string, string> = {
   isrc: 'by ISRC',
   barcode: 'by barcode',
   search: 'by title, artist and length',
+  place: 'by artist, length and its place on the album',
   user: 'as confirmed by you',
 };
 

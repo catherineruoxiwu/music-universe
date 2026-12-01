@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromArtistCredit, fromRelations } from '../src/enrich/creditMapper';
-import { enrichSong, needsLookup } from '../src/enrich/enricher';
+import { enrichSong, needsLookup, type KnownArtists } from '../src/enrich/enricher';
 import { decide, rankRecordings, scoreRecording } from '../src/enrich/matcher';
 import { HttpError, NetworkError, type MbArtist, type MbRecording, type MbRelation, type MusicBrainzApi } from '../src/enrich/musicbrainz';
 import { artistSimilarity, durationSimilarity, leadArtist, lucenePhrase, normalize, stripDecorations, titleSimilarity } from '../src/enrich/textMatch';
@@ -64,6 +64,46 @@ describe('text matching', () => {
 
   it('does not take a live version for the studio title', () => {
     expect(titleSimilarity('Hello', 'Hello (Live at Wembley)')).toBeLessThan(0.6);
+  });
+
+  it('knows a title with its translation written beside it', () => {
+    // How MusicBrainz lists these songs, against how a store outside Asia does.
+    expect(titleSimilarity('Waste of Time', '浪費時間 Waste of Time')).toBe(0.95);
+    expect(titleSimilarity('The Spoiler', '解High人 The Spoiler')).toBe(0.95);
+    expect(titleSimilarity('Nocturne', 'Nocturne/夜曲')).toBe(0.95);
+    expect(titleSimilarity('晴天', '晴天 (Sunny Day)')).toBe(0.95);
+    // And the other way about.
+    expect(titleSimilarity('兩者 (Significant Others)', '兩者')).toBe(0.95);
+    // Written the same on both sides is still the better match.
+    expect(titleSimilarity('寶貝 (In a Day)', '寶貝 (in a day)')).toBe(1);
+  });
+
+  it('does not take another rendition for a translation', () => {
+    expect(titleSimilarity('晴天', '晴天 (Live)')).toBeLessThan(0.85);
+    expect(titleSimilarity('晴天', '晴天 (Piano Version)')).toBeLessThan(0.85);
+    expect(titleSimilarity('晴天', '晴天 2020')).toBeLessThan(0.85);
+    expect(titleSimilarity('Sunny Day', 'Sunny Day 現場')).toBeLessThan(0.85);
+    expect(titleSimilarity('Sunny Day', 'Sunny Day (鋼琴版)')).toBeLessThan(0.85);
+    expect(titleSimilarity('Hide & Seek', 'Hide & Seek feat. 熊仔')).toBeLessThan(0.85);
+    // Same script on both sides: these are different titles, not a title and its translation.
+    expect(titleSimilarity('Hello', 'Hello Goodbye')).toBeLessThan(0.85);
+    expect(titleSimilarity('晴天', '晴天 雨天')).toBeLessThan(0.85);
+  });
+
+  it('leaves out what a Chinese store says a song was made for', () => {
+    expect(stripDecorations('除了你之外我没喜欢过别人(电视剧《难哄》想念曲)')).toBe('除了你之外我没喜欢过别人');
+    expect(stripDecorations('行走的鱼 (汪苏泷概念创作集《联名》作品)')).toBe('行走的鱼');
+    expect(stripDecorations('后来的我们（电影《后来的我们》主题曲）')).toBe('后来的我们');
+    expect(titleSimilarity('想悄悄住进你的灵魂(电视剧《难哄》守护曲)', '想悄悄住进你的灵魂（电视剧《难哄》守护曲）')).toBe(1);
+    // A bracket that is part of the name stays, and so does a title that is nothing else.
+    expect(stripDecorations('寶貝 (In a Day)')).toBe('寶貝 (In a Day)');
+    expect(stripDecorations('《夜曲》')).toBe('《夜曲》');
+    expect(stripDecorations('(《序》)')).toBe('(《序》)');
+  });
+
+  it('reads the names in a Chinese list of artists', () => {
+    expect(leadArtist('周杰倫、費玉清')).toBe('周杰倫');
+    expect(leadArtist('周杰倫，費玉清')).toBe('周杰倫');
   });
 
   it('matches a collaboration to its lead artist, but not at full strength', () => {
@@ -226,17 +266,28 @@ describe('enricher', () => {
   class FakeApi implements MusicBrainzApi {
     readonly queries: string[] = [];
     readonly lookups: string[] = [];
+    readonly namesAsked: string[] = [];
     /**
      * @param knowsArtist false to behave as the real search does when the library's name for the
      *   artist is not the one on the record: a search that names the artist finds nothing.
+     * @param artists whom a search for an artist returns, whatever the name asked for.
      */
     constructor(
       private readonly found: MbRecording[],
       private readonly knowsArtist = true,
+      private readonly artists: MbArtist[] = [],
     ) {}
     async searchRecordings(query: string): Promise<MbRecording[]> {
       this.queries.push(query);
-      return this.knowsArtist || !query.includes('+artist:') ? this.found : [];
+      if (query.includes('+artist:')) return this.knowsArtist ? this.found : [];
+      // A search by artist id returns that artist's recordings and nobody else's; one by title alone, everybody's.
+      const ids = /\+arid:\(([^)]*)\)/.exec(query)?.[1].split(' OR ');
+      if (!ids) return this.found;
+      return this.found.filter((r) => (r['artist-credit'] ?? []).some((c) => ids.includes(c.artist.id)));
+    }
+    async searchArtists(name: string): Promise<MbArtist[]> {
+      this.namesAsked.push(name);
+      return this.artists;
     }
     async recording(mbid: string): Promise<MbRecording> {
       this.lookups.push(mbid);
@@ -255,6 +306,16 @@ describe('enricher', () => {
     // The copy on the most releases leads; a weaker match never outranks a tie on releases.
     expect(oneWay).toEqual(['b-canonical', 'a-reupload', 'c-live']);
     expect(otherWay).toEqual(oneWay);
+  });
+
+  it('does not count a nearly identical title as the same song, however many releases it is on', () => {
+    // Interludes of one album: the titles differ by a digit and the lengths by nothing that matters.
+    const interlude = (id: string, title: string, releases: number): MbRecording => ({ ...recording(id, { length: 10_500, releases }), title });
+    const saved = song({ title: 'Apples1:9', durationMs: 10_313 });
+
+    const ranked = rankRecordings(saved, [interlude('a-three', 'Apples1:3', 9), interlude('b-nine', 'Apples1:9', 1)]);
+
+    expect(ranked[0].candidate.id).toBe('b-nine');
   });
 
   it('puts the recording on the album the user saved ahead of its equals', () => {
@@ -319,38 +380,66 @@ describe('enricher', () => {
 
     const found = await enrichSong(api, song({ title: 'Good Luck, Babe! (feat. Nobody)', album: 'Good Luck, Babe! - Single' }));
 
-    // Nothing under that artist's name, so the title is tried on its own before giving up.
-    expect(api.queries).toEqual([
-      '+recording:"Good Luck, Babe!" +artist:"Chappell Roan" release:"Good Luck, Babe!"',
-      '+recording:"Good Luck, Babe!" release:"Good Luck, Babe!"',
-    ]);
+    expect(api.queries).toEqual(['+recording:"Good Luck, Babe!" +artist:"Chappell Roan" release:"Good Luck, Babe!"']);
+    // Nothing under that artist's name, so who goes by it is asked before giving up. Nobody does.
+    expect(api.namesAsked).toEqual(['Chappell Roan']);
     expect(found.item.matchStatus).toBe('UNMATCHED');
     expect(found.credits).toEqual([]);
     expect(needsLookup(found.item)).toBe(false);
   });
 
+  const jay: MbArtist = { id: 'jay', name: '周杰倫', aliases: [{ name: '周杰伦' }, { name: 'Jay Chou' }] };
+  const daoxiang: MbRecording = { id: 'daoxiang', title: '稻香', length: 223_000, 'artist-credit': [{ name: '周杰倫', artist: jay }], relations: [producer] };
+  const cover: MbRecording = { id: 'cover', title: '稻香', length: 223_000, 'artist-credit': [{ name: '郁可唯', artist: { id: 'yu', name: '郁可唯' } }] };
+
   it('finds a song whose artist the library names differently from the record', async () => {
-    const onRecord: MbRecording = {
-      id: 'daoxiang',
-      title: '稻香',
-      length: 223_000,
-      'artist-credit': [{ name: '周杰倫', artist: { id: 'jay', name: '周杰倫', aliases: [{ name: '周杰伦' }, { name: 'Jay Chou' }] } }],
-      relations: [producer],
-    };
-    const cover: MbRecording = { id: 'cover', title: '稻香', length: 223_000, 'artist-credit': [{ name: '郁可唯', artist: { id: 'yu', name: '郁可唯' } }] };
-    const api = new FakeApi([cover, onRecord], false);
+    // The search for artists also returns names that merely contain the one asked for.
+    const api = new FakeApi([cover, daoxiang], false, [{ id: 'other', name: 'Jay Chou Tribute Band' }, jay]);
 
     const found = await enrichSong(api, song({ title: '稻香', artist: 'Jay Chou', album: '魔杰座', durationMs: 223_000 }));
 
-    expect(api.queries).toEqual(['+recording:"稻香" +artist:"Jay Chou" release:"魔杰座"', '+recording:"稻香" release:"魔杰座"']);
+    expect(api.namesAsked).toEqual(['Jay Chou']);
+    expect(api.queries).toEqual([
+      '+recording:"稻香" +artist:"Jay Chou" release:"魔杰座"',
+      '+arid:(jay) +(recording:"稻香" OR dur:[220000 TO 226000]) release:"魔杰座"',
+    ]);
     expect(found.item.matchStatus).toBe('MATCHED');
     expect(found.item.recordingMbid).toBe('daoxiang');
     expect(found.item.matchedArtist).toBe('周杰倫');
   });
 
-  it('does not take a same-titled song by someone else when the title is all that was found', async () => {
-    const cover: MbRecording = { id: 'cover', title: '稻香', length: 223_000, 'artist-credit': [{ name: '郁可唯', artist: { id: 'yu', name: '郁可唯' } }] };
-    const api = new FakeApi([cover], false);
+  it('asks who an artist is once, and then goes straight to their recordings', async () => {
+    const api = new FakeApi([daoxiang], false, [jay]);
+    const artists: KnownArtists = new Map();
+
+    await enrichSong(api, song({ title: '稻香', artist: 'Jay Chou', durationMs: 223_000 }), artists);
+    const second = await enrichSong(api, song({ title: '稻香', artist: 'Jay Chou', durationMs: 223_000 }), artists);
+
+    expect(api.namesAsked).toEqual(['Jay Chou']);
+    // One search for the second song, where the first took two and a question about the artist.
+    expect(api.queries.slice(2)).toEqual(['+arid:(jay) +(recording:"稻香" OR dur:[220000 TO 226000])']);
+    expect(second.item.matchStatus).toBe('MATCHED');
+  });
+
+  it('keeps searching by name for an artist nobody is known as', async () => {
+    const api = new FakeApi([], false);
+    const artists: KnownArtists = new Map();
+
+    await enrichSong(api, song({ title: 'One', artist: 'Nobody & Friends' }), artists);
+    await enrichSong(api, song({ title: 'Two', artist: 'Nobody & Friends' }), artists);
+
+    // The whole name, then the first of the names in it; and neither again for the second song.
+    expect(api.namesAsked).toEqual(['Nobody & Friends', 'Nobody']);
+    expect(api.queries).toEqual([
+      '+recording:"One" +artist:"Nobody & Friends"',
+      '+recording:"One" +artist:"Nobody"',
+      '+recording:"Two" +artist:"Nobody & Friends"',
+      '+recording:"Two" +artist:"Nobody"',
+    ]);
+  });
+
+  it('does not take a same-titled song by someone else', async () => {
+    const api = new FakeApi([cover], false, [jay]);
 
     const found = await enrichSong(api, song({ title: '稻香', artist: 'Jay Chou', durationMs: 223_000 }));
 
@@ -358,6 +447,137 @@ describe('enricher', () => {
     expect(found.item.matchStatus).toBe('UNMATCHED');
     expect(found.item.recordingMbid).toBeUndefined();
     expect(api.lookups).toEqual([]);
+    // Everyone called Jay Chou was asked about, so a search by the title alone has nothing to add.
+    expect(api.queries).toHaveLength(2);
+  });
+
+  describe('a name many artists share', () => {
+    // The search lists the artists whose own name it is first, and 五月天 goes by it only as another name.
+    const others: MbArtist[] = Array.from({ length: 7 }, (_, i) => ({ id: `mayday-${i}`, name: 'Mayday' }));
+    const wuyuetian: MbArtist = { id: 'wuyuetian', name: '五月天', aliases: [{ name: 'Mayday' }] };
+    const by = (id: string, title: string, artist: MbArtist): MbRecording => ({ id, title, length: 265_000, 'artist-credit': [{ name: artist.name, artist }] });
+    const renxing = by('renxing', '任性', wuyuetian);
+    const stranger = by('stranger', '任性', { id: 'stranger', name: '陌生人' });
+
+    it('finds the one the library means by a song of theirs', async () => {
+      const api = new FakeApi([stranger, renxing, by('other', 'Something Else', others[0])], false, [...others, wuyuetian]);
+
+      const found = await enrichSong(api, song({ title: '任性', artist: 'Mayday', durationMs: 265_000 }));
+
+      expect(api.queries).toEqual([
+        '+recording:"任性" +artist:"Mayday"',
+        '+arid:(mayday-0 OR mayday-1 OR mayday-2 OR mayday-3 OR mayday-4) +(recording:"任性" OR dur:[262000 TO 268000])',
+        '+recording:"任性"',
+      ]);
+      expect(found.item).toMatchObject({ matchStatus: 'MATCHED', recordingMbid: 'renxing', matchedArtist: '五月天' });
+    });
+
+    it('asks that one first from then on', async () => {
+      const api = new FakeApi([renxing, by('stubborn', '倔強', wuyuetian)], false, [...others, wuyuetian]);
+      const artists: KnownArtists = new Map();
+
+      await enrichSong(api, song({ title: '任性', artist: 'Mayday', durationMs: 265_000 }), artists);
+      const next = await enrichSong(api, song({ title: '倔強', artist: 'Mayday', durationMs: 265_000 }), artists);
+
+      expect(api.queries.slice(3)).toEqual(['+arid:(wuyuetian OR mayday-0 OR mayday-1 OR mayday-2 OR mayday-3) +(recording:"倔強" OR dur:[262000 TO 268000])']);
+      expect(next.item).toMatchObject({ matchStatus: 'MATCHED', recordingMbid: 'stubborn' });
+    });
+
+    it('still takes nobody else’s song of that title', async () => {
+      const api = new FakeApi([stranger], false, [...others, wuyuetian]);
+
+      const found = await enrichSong(api, song({ title: '任性', artist: 'Mayday', durationMs: 265_000 }));
+
+      expect(found.item.matchStatus).toBe('UNMATCHED');
+      expect(api.lookups).toEqual([]);
+    });
+  });
+
+  describe('a song the store lists under a translated title', () => {
+    const lala: MbArtist = { id: 'lala', name: '徐佳瑩', aliases: [{ name: '徐佳莹' }, { name: 'LaLa Hsu' }] };
+    /** A recording by 徐佳瑩 as a search returns it: with the track it is on each release. */
+    const track = (id: string, title: string, length: number, releases: { album: string; date?: string; number: number; of: number; as?: string }[]): MbRecording => ({
+      id,
+      title,
+      length,
+      'artist-credit': [{ name: '徐佳瑩', artist: lala }],
+      releases: releases.map((release, i) => ({
+        id: `${id}-${i}`,
+        title: release.album,
+        date: release.date,
+        media: [{ position: 1, 'track-count': release.of, 'track-offset': release.number - 1, track: [{ number: String(release.number), title: release.as ?? title, length }] }],
+      })),
+    });
+    // "大頭仔" is track 7 of the eleven on 心裡學, which Apple Music calls "Babes" on "The Inner Me".
+    const babes = song({ title: 'Babes', artist: 'Lala Hsu', album: 'The Inner Me', durationMs: 224_653, year: 2017, trackNumber: 7, trackCount: 11, discNumber: 1 });
+    const datouzai = track('datouzai', '大頭仔', 224_653, [{ album: '心裡學', date: '2017-12-27', number: 7, of: 11 }]);
+    const lookUp = (item: LibraryItem, ...found: MbRecording[]) => enrichSong(new FakeApi(found, false, [lala]), item);
+
+    it('knows it by its place on the album, its year and its length', async () => {
+      const api = new FakeApi([datouzai], false, [lala]);
+
+      const found = await enrichSong(api, babes);
+
+      expect(api.queries[1]).toBe('+arid:(lala) +(recording:"Babes" OR dur:[221653 TO 227653]) release:"The Inner Me"');
+      expect(found.item).toMatchObject({ matchStatus: 'MATCHED', matchMethod: 'place', recordingMbid: 'datouzai', matchedTitle: '大頭仔', matchedArtist: '徐佳瑩' });
+    });
+
+    it('does not take the same track of another year’s album, however well the length fits', async () => {
+      // Every album has a track 7, and one of them is bound to be as long.
+      const found = await lookUp(babes, track('other', '殘愛', 224_900, [{ album: '極限', date: '2010-09-10', number: 7, of: 11 }]));
+
+      expect(found.item.matchStatus).toBe('UNMATCHED');
+    });
+
+    it('does not take a recording of that length that sits somewhere else on the album', async () => {
+      const found = await lookUp(babes, track('other', '病人', 224_920, [{ album: '心裡學', date: '2017-12-27', number: 5, of: 11 }]));
+
+      expect(found.item.matchStatus).toBe('UNMATCHED');
+    });
+
+    it('does not take the right place when the length is another', async () => {
+      const found = await lookUp(babes, track('live', '大頭仔', 244_000, [{ album: '心裡學', date: '2017-12-27', number: 7, of: 11 }]));
+
+      expect(found.item.matchStatus).toBe('UNMATCHED');
+    });
+
+    it('only asks the user when the album has another number of tracks', async () => {
+      // MusicBrainz has the edition with a bonus track.
+      const found = await lookUp(babes, track('datouzai', '大頭仔', 225_900, [{ album: '心裡學', date: '2017-12-27', number: 7, of: 12 }]));
+
+      expect(found.item).toMatchObject({ matchStatus: 'LOW_CONFIDENCE', recordingMbid: 'datouzai', matchedTitle: '大頭仔' });
+      expect(found.credits).toEqual([]);
+    });
+
+    it('only asks the user when two different songs fit the place', async () => {
+      const found = await lookUp(babes, datouzai, track('other', '現在不跳舞要幹嘛', 224_000, [{ album: '心裡學 (影音版)', date: '2017-12-27', number: 7, of: 11 }]));
+
+      expect(found.item.matchStatus).toBe('LOW_CONFIDENCE');
+    });
+
+    it('goes by the release year MusicBrainz gives the recording when the release has no date', async () => {
+      const undated = { ...track('datouzai', '大頭仔', 224_653, [{ album: '心裡學', number: 7, of: 11 }]), 'first-release-date': '2017-12-27' };
+
+      expect((await lookUp(babes, undated)).item.matchStatus).toBe('MATCHED');
+      expect((await lookUp({ ...babes, year: 2018 }, undated)).item.matchStatus).toBe('UNMATCHED');
+    });
+
+    it('knows it by the title it has on a release made for another market', async () => {
+      const jayChou: MbArtist = { id: 'jay', name: '周杰倫', aliases: [{ name: 'Jay Chou' }] };
+      const qingtian: MbRecording = {
+        ...track('qingtian', '晴天', 269_746, [
+          { album: '葉惠美', date: '2003-07-31', number: 3, of: 11 },
+          { album: 'Yeh, Hwei-Mei', date: '2003-07-29', number: 3, of: 11, as: 'Sunny Day' },
+        ]),
+        'artist-credit': [{ name: '周杰倫', artist: jayChou }],
+      };
+      const api = new FakeApi([qingtian], false, [jayChou]);
+
+      // No place on the album given: the title is what it goes by.
+      const found = await enrichSong(api, song({ title: 'Sunny Day', artist: 'Jay Chou', album: 'Yeh, Hwei-Mei', durationMs: 269_747 }));
+
+      expect(found.item).toMatchObject({ matchStatus: 'MATCHED', matchMethod: 'search', matchConfidence: 1, matchedTitle: '晴天' });
+    });
   });
 
   it('keeps a doubtful candidate without taking credits from it', async () => {
@@ -388,6 +608,7 @@ describe('enricher', () => {
       searchRecordings: async () => {
         throw new HttpError(500);
       },
+      searchArtists: async () => [],
       recording: async () => recording('unused'),
     };
 
@@ -405,6 +626,7 @@ describe('enricher', () => {
       searchRecordings: async () => {
         throw new NetworkError('offline');
       },
+      searchArtists: async () => [],
       recording: async () => recording('unused'),
     };
     await expect(enrichSong(api, song())).rejects.toBeInstanceOf(NetworkError);

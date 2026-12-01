@@ -104,7 +104,7 @@ export function createAboutPage(app: App): Page {
         h(
           'p',
           null,
-          'A library file you import is read by this page on your device and is not uploaded. To find credits, the title, artist and album of each imported song are sent from your browser to MusicBrainz, which, like any web service, also sees your IP address. Nothing else in the file leaves your device. The imported songs and what was found for them stay in this browser until you delete them.',
+          'A library file you import is read by this page on your device and is not uploaded. To find credits, the title, artist, album and length of each imported song are sent from your browser to MusicBrainz, which, like any web service, also sees your IP address. Nothing else in the file leaves your device. The imported songs and what was found for them stay in this browser until you delete them.',
         ),
         h('p', null, 'The page itself is served by GitHub Pages, which, like any web host, sees the request for it.'),
       ),

@@ -1,5 +1,7 @@
 // The slice of the MusicBrainz web service (ws/2) this app uses, and a client that keeps to its rules.
 
+import { lucenePhrase } from './textMatch';
+
 export interface MbGenre {
   name?: string;
   count?: number;
@@ -41,12 +43,25 @@ export interface MbReleaseGroup {
   genres?: MbGenre[];
 }
 
+/** One disc (or side, or the only "medium" of a download) of a release. */
+export interface MbMedium {
+  /** Which disc of the release this is, counting from 1. */
+  position?: number | null;
+  'track-count'?: number | null;
+  /** Where on this medium the first of `track` sits, counting from 0. */
+  'track-offset'?: number | null;
+  /** In search results: the track the recording is on this medium, under the title printed there. */
+  track?: { number?: string | null; title?: string | null; length?: number | null }[];
+}
+
 export interface MbRelease {
   id: string;
   title?: string | null;
   status?: string | null;
   date?: string | null;
   'release-group'?: MbReleaseGroup | null;
+  /** Search results carry these; a recording read by its id does not. */
+  media?: MbMedium[];
 }
 
 export interface MbRecording {
@@ -65,7 +80,10 @@ export interface MbRecording {
 
 /** What the enricher needs from MusicBrainz. Tests supply a fake. */
 export interface MusicBrainzApi {
-  searchRecordings(query: string): Promise<MbRecording[]>;
+  /** @param wide ask for as many results as one request may return, for a query whose answer is ranked by this app and not by the search. */
+  searchRecordings(query: string, wide?: boolean): Promise<MbRecording[]>;
+  /** Artists called `name`, by their own name or by any other name MusicBrainz records for them. */
+  searchArtists(name: string): Promise<MbArtist[]>;
   recording(mbid: string): Promise<MbRecording>;
 }
 
@@ -176,14 +194,24 @@ const RECORDING_INC = 'artist-credits releases release-groups genres artist-rels
 // A popular song has a dozen live and remixed namesakes that all score 100; ten results regularly
 // left the studio recording out.
 const SEARCH_LIMIT = 25;
+/** The most MusicBrainz returns for one request. */
+const WIDE_LIMIT = 100;
+// As many as one request may return. An artist known by the name only as an alias (五月天 for
+// "Mayday") ranks below every artist whose own name contains it, and there can be dozens.
+const ARTIST_LIMIT = 100;
 
 export function createMusicBrainzApi(fetcher: PoliteFetcher, signal?: AbortSignal): MusicBrainzApi {
   const get = (path: string, params: Record<string, string>) =>
     fetcher.getJson(`${BASE_URL}${path}?${new URLSearchParams({ ...params, fmt: 'json' })}`, signal);
   return {
-    async searchRecordings(query) {
-      const found = (await get('recording', { query, limit: String(SEARCH_LIMIT) })) as { recordings?: MbRecording[] };
+    async searchRecordings(query, wide = false) {
+      const found = (await get('recording', { query, limit: String(wide ? WIDE_LIMIT : SEARCH_LIMIT) })) as { recordings?: MbRecording[] };
       return found.recordings ?? [];
+    },
+    async searchArtists(name) {
+      const phrase = lucenePhrase(name);
+      const found = (await get('artist', { query: `artist:${phrase} OR alias:${phrase}`, limit: String(ARTIST_LIMIT) })) as { artists?: MbArtist[] };
+      return found.artists ?? [];
     },
     async recording(mbid) {
       return (await get(`recording/${encodeURIComponent(mbid)}`, { inc: RECORDING_INC })) as MbRecording;

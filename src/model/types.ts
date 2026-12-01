@@ -64,6 +64,10 @@ export interface LibraryItem {
   album?: string;
   year?: number;
   durationMs?: number;
+  /** Where the song sits on its album: track `trackNumber` of `trackCount`, on disc `discNumber`. */
+  trackNumber?: number;
+  trackCount?: number;
+  discNumber?: number;
   /** When it was added to the source library, in milliseconds since the epoch. */
   addedAt?: number;
   matchStatus: MatchStatus;

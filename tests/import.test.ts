@@ -98,6 +98,10 @@ describe('Apple Music library import', () => {
         Kind: 'Apple Music AAC audio file',
         'Total Time': 195_984,
         Year: 2015,
+        'Track Number': 2,
+        'Track Count': 11,
+        'Disc Number': 1,
+        'Disc Count': 1,
         'Date Added': '2024-05-01T10:20:30Z',
         'Play Count': 57,
         Location: 'file:///Users/someone/Music/x.m4p',
@@ -115,6 +119,10 @@ describe('Apple Music library import', () => {
         album: 'Peripheral Vision',
         durationMs: 195_984,
         year: 2015,
+        // Where the song sits on its album: what it is known by when the store has translated its title.
+        trackNumber: 2,
+        trackCount: 11,
+        discNumber: 1,
         genre: 'Alternative',
         addedAt: Date.UTC(2024, 4, 1, 10, 20, 30),
       },
@@ -325,6 +333,16 @@ describe('UserLibrary', () => {
       expect([...b.creators.values()]).toEqual([...a.creators.values()]);
       expect(library.meta.importedAt).toBe(2);
       expect(earlier.overlap(songs)).toEqual({ kept: 3, toLookUp: 0, dropped: 0 });
+    });
+
+    it('learns from the newer file where each song sits on its album', () => {
+      const earlier = lookedUp();
+      const numbered = parse([track(1, 'One', 'A', { Genre: 'Indie Rock', 'Track Number': 4, 'Track Count': 10, 'Disc Number': 1 }), track(2, 'Two', 'B'), track(3, 'Three', 'C')]);
+
+      const library = again(earlier, numbered);
+
+      expect(library.item('am-PID1')).toMatchObject({ matchStatus: 'MATCHED', creditsStatus: 'FETCHED', trackNumber: 4, trackCount: 10, discNumber: 1 });
+      expect(library.next()).toBeUndefined();
     });
 
     it('looks up only the songs that were not there before, and lets go of the ones that are gone', () => {

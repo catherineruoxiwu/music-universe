@@ -10,6 +10,10 @@ export interface ImportedSong {
   album?: string;
   durationMs?: number;
   year?: number;
+  /** Where the song sits on its album: track `trackNumber` of `trackCount`, on disc `discNumber`. */
+  trackNumber?: number;
+  trackCount?: number;
+  discNumber?: number;
   /** The library's own genre label. */
   genre?: string;
   addedAt?: number;
@@ -48,8 +52,9 @@ const positive = (value: PlistValue | undefined): number | undefined => (typeof 
  * Reads a library or playlist exported from the Music app (File > Library > Export Library…), or
  * from iTunes before it.
  *
- * Only what is needed to recognise each song is taken: name, artist, album, length, year, genre
- * and the date added. File locations, play counts and ratings are ignored.
+ * Only what is needed to recognise each song is taken: name, artist, album, its place on the
+ * album, length, year, genre and the date added. File locations, play counts and ratings are
+ * ignored.
  */
 export function parseAppleLibrary(xml: string): ParsedLibrary {
   let root: PlistValue;
@@ -109,6 +114,9 @@ export function parseAppleLibrary(xml: string): ParsedLibrary {
       ...(album ? { album } : {}),
       ...(positive(track['Total Time']) ? { durationMs: positive(track['Total Time']) } : {}),
       ...(positive(track.Year) ? { year: positive(track.Year) } : {}),
+      ...(positive(track['Track Number']) ? { trackNumber: positive(track['Track Number']) } : {}),
+      ...(positive(track['Track Count']) ? { trackCount: positive(track['Track Count']) } : {}),
+      ...(positive(track['Disc Number']) ? { discNumber: positive(track['Disc Number']) } : {}),
       ...(text(track.Genre) ? { genre: text(track.Genre) } : {}),
       ...(Number.isFinite(added) ? { addedAt: added } : {}),
     };

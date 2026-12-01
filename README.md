@@ -43,7 +43,7 @@ Things to know:
 - **It is slow.** Each song is looked up on MusicBrainz, which allows one request a second. Expect about 3.5–5 seconds a song, so roughly an hour for 1,000 songs. Try a playlist first.
 - **Keep the tab open** while it runs. You can pause and resume, and it carries on from where it stopped after a reload.
 - **Results stay in the browser that made them.** Another browser or device starts from the demo library.
-- **Importing again keeps what was found.** Songs that were in the earlier import are not looked up again, so a fresh export only costs the songs added since. Songs that are no longer in the file are removed.
+- **Importing again keeps what was found.** Songs that were in the earlier import are not looked up again, so a fresh export only costs the songs added since. Songs that are no longer in the file are removed. Songs nothing was found for stay that way until you press "Look up unmatched songs again" on the Import page.
 - Only songs are imported. Videos, podcasts and audiobooks are skipped.
 
 There is no sign-in to Apple Music, Spotify, QQ Music or NetEase Cloud Music.
@@ -53,13 +53,14 @@ There is no sign-in to Apple Music, Spotify, QQ Music or NetEase Cloud Music.
 There is no account, no server and no analytics.
 
 - The file you import is read in your browser and is not uploaded.
-- To find credits, the title, artist and album of each imported song are sent from your browser to [MusicBrainz](https://musicbrainz.org), which also sees your IP address. Nothing else in the file leaves your device.
+- To find credits, the title, artist, album and length of each imported song are sent from your browser to [MusicBrainz](https://musicbrainz.org), which also sees your IP address. Nothing else in the file leaves your device.
 - The imported songs, what was found for them, and your settings are kept in the browser's storage until you delete them (Import page or About page).
 
 ## How it works
 
 - **Reading the file**: a small property-list parser reads the export (`src/import`).
 - **Matching**: each song is searched on MusicBrainz and the candidates are scored on title, artist and duration. A confident match is accepted, a doubtful one is shown as "Needs review", and anything else is left unmatched rather than guessed (`src/enrich`). Traditional and Simplified Chinese are treated as the same text, and artists are also recognised by their other names (周杰倫 / Jay Chou).
+- **Translated titles**: stores outside Asia list many Chinese songs under a romanised artist and an English title (徐佳瑩's 大頭仔 is "Babes" by Lala Hsu). When nothing is found under the artist's name, the artist is looked up by their other names once, and their recordings are then searched by title or by length. A recording counts as the song when one of its releases lists it under that title, or when it is the same track number of an album of the same year with the same number of tracks and the same length to within three seconds. If only the number of tracks differs, it is shown as "Needs review".
 - **Credits**: one request per matched recording returns performers, production credits, writers and genres.
 - **Rate limit**: requests go one at a time, at least 1.1 seconds apart, and back off when MusicBrainz says it is busy. Only one tab does lookups at a time.
 - **The map**: a force-directed layout drawn on a canvas (`src/graph`).

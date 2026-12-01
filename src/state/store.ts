@@ -363,6 +363,20 @@ export class Store {
     this.resume();
   }
 
+  /**
+   * Looks up again every work nothing was found for. Worth doing when the matching has improved
+   * or MusicBrainz has gained entries since; importing again does not do it, because that keeps
+   * what was found, and "nothing" is what was found for these.
+   */
+  retryUnmatched(): void {
+    if (!this.mine) return;
+    for (const item of this.mine.items.slice()) {
+      if (item.matchStatus === 'UNMATCHED') this.mine.clearLookup(item.id, { matchStatus: 'PENDING' });
+    }
+    this.changedMine();
+    this.resume();
+  }
+
   /** An explicit request for one work: it goes to the front, and the lookups run even if they were paused. */
   private lookUpNext(itemId: string): void {
     this.mine?.prioritise(itemId);

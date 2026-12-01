@@ -7,12 +7,17 @@ import { SIMPLIFIED, TRADITIONAL } from './hanTable';
 const FEATURING = /\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]/gi;
 const REMASTER_PAREN = /\s*[(\[][^)\]]*\bremaster(?:ed)?\b[^)\]]*[)\]]/gi;
 const REMASTER_DASH = /\s+-\s+(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?\s*$/i;
+// What a song was made for, which Chinese stores put after its name: "(电视剧《难哄》想念曲)",
+// "（电影《后来的我们》主题曲）". A bracket naming a work in 《》 or calling the song a theme is that.
+const MADE_FOR = /\s*[(（\[【][^)）\]】]*(?:《[^》]*》|主[题題]曲|插曲|片[头頭尾]曲)[^)）\]】]*[)）\]】]/g;
 const DIACRITICS = /[\u0300-\u036f]+/g;
 const NON_WORD = /[^\p{L}\p{N}]+/gu;
-const ARTIST_SPLIT = /\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bx\b|\band\b)\s*/i;
+const ARTIST_SPLIT = /\s*(?:,|，|、|&|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bx\b|\band\b)\s*/i;
 
 export function stripDecorations(title: string): string {
-  return title.replace(FEATURING, '').replace(REMASTER_PAREN, '').replace(REMASTER_DASH, '').trim();
+  const bare = title.replace(FEATURING, '').replace(REMASTER_PAREN, '').replace(REMASTER_DASH, '').replace(MADE_FOR, '').trim();
+  // A title that is nothing but a bracket stays as it is.
+  return bare === '' ? title.trim() : bare;
 }
 
 const HAN = /[\u3400-\u9fff]/;
@@ -44,7 +49,36 @@ export function similarity(a: string, b: string): number {
   return 1 - levenshtein(a, b) / Math.max(a.length, b.length);
 }
 
-export const titleSimilarity = (a: string, b: string): number => similarity(normalizeTitle(a), normalizeTitle(b));
+/** What a title scores against the same title with its translation written beside it. */
+const BESIDE_TRANSLATION = 0.95;
+
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+// What makes the longer of two titles another rendition of the song, not the song under two names.
+const RENDITION_NOTE =
+  /\b(?:live|remix|mix|version|ver|edit|demo|acoustic|instrumental|inst|karaoke|unplugged|session|rehearsal|cover|medley|reprise|remaster|remastered|mono|stereo|a cappella|acapella|feat|ft|featuring|with)\b|现场|現場|演唱会|演唱會|伴奏|纯音乐|純音樂|混音|版$/;
+
+/**
+ * Whether `longer` is `shorter` with the same title in another language beside it, the way
+ * MusicBrainz often lists Chinese songs: "浪費時間 Waste of Time", "晴天 (Sunny Day)", "Nocturne/夜曲".
+ * Both are normalized.
+ *
+ * The part that was added must be in the other kind of script, one of them Chinese, Japanese or
+ * Korean and the other not. "Hello Live" adds to "Hello" in the same script, and is another recording.
+ */
+function addsTranslation(shorter: string, longer: string): boolean {
+  let added: string;
+  if (longer.startsWith(shorter + ' ')) added = longer.slice(shorter.length + 1);
+  else if (longer.endsWith(' ' + shorter)) added = longer.slice(0, -shorter.length - 1);
+  else return false;
+  return CJK.test(added) !== CJK.test(shorter) && /\p{L}/u.test(added) && !RENDITION_NOTE.test(added);
+}
+
+export function titleSimilarity(a: string, b: string): number {
+  const [x, y] = [normalizeTitle(a), normalizeTitle(b)];
+  const direct = similarity(x, y);
+  if (direct >= BESIDE_TRANSLATION || x === '' || y === '') return direct;
+  return (x.length < y.length ? addsTranslation(x, y) : addsTranslation(y, x)) ? BESIDE_TRANSLATION : direct;
+}
 
 /**
  * How well a library artist string matches a MusicBrainz artist credit. Stores write
