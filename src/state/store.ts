@@ -9,7 +9,7 @@ import { UniverseSnapshot } from '../graph/snapshot';
 import type { ImportedSong } from '../import/appleLibrary';
 import { computeInsights, type Insights } from '../insights/engine';
 import { deleteValue, loadValue, saveValue } from '../library/storage';
-import { UserLibrary, type LibraryCounts, type LibraryMeta, type StoredLibrary } from '../library/userLibrary';
+import { UserLibrary, type LibraryCounts, type LibraryMeta, type Overlap, type StoredLibrary } from '../library/userLibrary';
 import { loadLibrary, type LibraryFile } from '../model/data';
 
 const FILE = libraryFile as unknown as LibraryFile;
@@ -59,6 +59,8 @@ type Rebuild =
   | 'evolve'
   /** Start from the positions stored for the library being shown. */
   | 'restore'
+  /** Start from the stored positions, and let the map settle around what has changed since they were stored. */
+  | 'adapt'
   /** Lay everything out anew. */
   | 'fresh';
 
@@ -253,25 +255,41 @@ export class Store {
     };
   }
 
-  /** Replaces whatever was imported before with these songs, shows them, and starts looking them up. */
+  /** What importing these songs would keep of the library imported before. Null when there is none. */
+  overlap(songs: ImportedSong[]): Overlap | null {
+    return this.mine?.overlap(songs) ?? null;
+  }
+
+  /**
+   * Replaces whatever was imported before with these songs and shows them. Songs that were in the
+   * earlier library keep what was found for them; the others are looked up.
+   */
   importLibrary(songs: ImportedSong[], source: Pick<LibraryMeta, 'fileName' | 'choice'>): void {
     this.runner?.stop();
-    this.mine = UserLibrary.fromSongs(songs, { ...source, importedAt: Date.now(), paused: false });
+    const earlier = this.mine ?? undefined;
+    const overlap = earlier?.overlap(songs);
+    this.mine = UserLibrary.fromSongs(songs, { ...source, importedAt: Date.now(), paused: false }, earlier);
     this.runner = this.createRunner(this.mine);
-    remove(KEY_LAYOUT_MINE);
+    // Positions stored for the earlier library are those of the people who are still on the map.
+    if (!overlap || overlap.kept === 0) remove(KEY_LAYOUT_MINE);
     this.touch();
     this.save();
-    this.show('mine');
+    // With every earlier song still there, the map is the one those positions were stored for.
+    this.display('mine', overlap?.dropped === 0 ? 'restore' : 'adapt');
     this.runner.start();
   }
 
   /** Switches between the sample library and the imported one. */
   show(which: Showing): void {
     if (which === 'mine' && !this.mine) return;
+    this.display(which, 'restore');
+  }
+
+  private display(which: Showing, mode: Rebuild): void {
     this.showing = which;
     write(KEY_SHOWING, which);
     this.filter = NO_FILTER;
-    this.rebuild('restore', FRAME_BUDGET_MS);
+    this.rebuild(mode, FRAME_BUDGET_MS);
     this.notifyProgress();
   }
 
@@ -453,7 +471,7 @@ export class Store {
     const seed = new Map<string, readonly [number, number]>();
     if (previous) {
       for (const node of previous.graph.nodes) seed.set(node.id, [previous.xs[node.index], previous.ys[node.index]]);
-    } else if (mode === 'restore') {
+    } else if (mode === 'restore' || mode === 'adapt') {
       for (const [id, position] of Object.entries(read<Record<string, [number, number]>>(layoutKey, {}))) {
         if (Array.isArray(position) && position.every(Number.isFinite)) seed.set(id, position);
       }

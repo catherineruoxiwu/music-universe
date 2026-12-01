@@ -24,7 +24,7 @@ export interface App {
   resetLayout(): void;
   /** Undoes everything the visitor changed: exclusions, nickname, filter and layout. */
   clearLocalData(): void;
-  /** Replaces the imported library with these songs and starts looking them up. */
+  /** Replaces the imported library with these songs and looks up those that were not looked up before. */
   importLibrary(songs: ImportedSong[], source: { fileName: string; choice: string }): void;
   /** Switches between the sample library and the imported one. */
   showLibrary(which: Showing): void;

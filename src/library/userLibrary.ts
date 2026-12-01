@@ -1,5 +1,6 @@
 import { needsLookup, type Enrichment } from '../enrich/enricher';
-import type { ImportedSong } from '../import/appleLibrary';
+import { normalize } from '../enrich/textMatch';
+import { songSignature, type ImportedSong } from '../import/appleLibrary';
 import { AnalysisData, type LibraryFile } from '../model/data';
 import { GENRE_LEVELS, ROLES, SCOPES, type Creator, type Credit, type GenreTag, type LibraryItem } from '../model/types';
 
@@ -31,6 +32,16 @@ export interface LibraryCounts {
   failed: number;
 }
 
+/** What importing a set of songs in place of a library would keep of it, and leave to do. */
+export interface Overlap {
+  /** Songs of the new set whose lookup was finished before; nothing is asked about them again. */
+  kept: number;
+  /** Songs of the new set that still have a lookup to make. */
+  toLookUp: number;
+  /** Songs of the library that are not in the new set, and go with what was found for them. */
+  dropped: number;
+}
+
 /**
  * A library the user imported, filling in as its songs are looked up. Items are replaced, never
  * changed in place, so data handed out earlier stays as it was.
@@ -50,7 +61,11 @@ export class UserLibrary {
     items.forEach((item, i) => this.position.set(item.id, i));
   }
 
-  static fromSongs(songs: ImportedSong[], meta: LibraryMeta): UserLibrary {
+  /**
+   * @param earlier the library these songs replace. A song that is in both keeps what was found
+   *   for it and what the user decided about it, so only the others are looked up.
+   */
+  static fromSongs(songs: ImportedSong[], meta: LibraryMeta, earlier?: UserLibrary): UserLibrary {
     const library = new UserLibrary(
       meta,
       songs.map((song) => ({
@@ -70,7 +85,72 @@ export class UserLibrary {
     for (const song of songs) {
       if (song.genre) library.genres.set(song.id, [{ itemId: song.id, genre: song.genre.toLowerCase(), level: 'SOURCE', votes: 1 }]);
     }
+    if (earlier) {
+      const find = earlier.recogniser();
+      for (const song of songs) {
+        const known = find(song);
+        if (known) library.adopt(song.id, known, earlier);
+      }
+    }
     return library;
+  }
+
+  /** What {@link fromSongs} would keep of this library if `songs` replaced it. */
+  overlap(songs: ImportedSong[]): Overlap {
+    const find = this.recogniser();
+    const found = new Set<LibraryItem>();
+    let kept = 0;
+    for (const song of songs) {
+      const known = find(song);
+      if (!known) continue;
+      found.add(known);
+      if (!needsLookup(known)) kept++;
+    }
+    return { kept, toLookUp: songs.length - kept, dropped: this.items.length - found.size };
+  }
+
+  /** Finds a song of a later import among the songs of this library. */
+  private recogniser(): (song: ImportedSong) => LibraryItem | undefined {
+    const bySignature = new Map<string, LibraryItem>();
+    for (const item of this.items) {
+      const signature = songSignature(item);
+      if (!bySignature.has(signature)) bySignature.set(signature, item);
+    }
+    return (song) => {
+      const same = this.item(song.id);
+      // The id says it is the same entry of the same library, but what was found belongs to the
+      // title and artist it had then. Edited since, it is a song that has not been looked up.
+      if (same && normalize(same.title) === normalize(song.title) && normalize(same.artist) === normalize(song.artist)) return same;
+      // A file from another computer has other ids for the same songs.
+      return bySignature.get(songSignature(song));
+    };
+  }
+
+  /** Gives the song `id` what `from` holds for `known`: the outcome of its lookup, and the user's choices. */
+  private adopt(id: string, known: LibraryItem, from: UserLibrary): void {
+    const { matchStatus, matchMethod, matchConfidence, matchedTitle, matchedArtist, creditsStatus, recordingMbid, releaseMbid, lastError, included } = known;
+    this.update(id, {
+      matchStatus,
+      matchMethod,
+      matchConfidence,
+      matchedTitle,
+      matchedArtist,
+      creditsStatus,
+      recordingMbid,
+      releaseMbid,
+      lastError,
+      included,
+      // A year the file does not give may have been filled in from MusicBrainz.
+      year: this.item(id)!.year ?? known.year,
+    });
+    const credits = from.credits.get(known.id);
+    if (credits) {
+      this.credits.set(id, credits.map((credit) => ({ ...credit, itemId: id })));
+      for (const credit of credits) this.creators.set(credit.creatorId, from.creators.get(credit.creatorId)!);
+    }
+    const found = (from.genres.get(known.id) ?? []).filter((tag) => tag.level !== 'SOURCE').map((tag) => ({ ...tag, itemId: id }));
+    // The genre the file gives is the new file's; what MusicBrainz said is carried over.
+    if (found.length > 0) this.genres.set(id, [...(this.genres.get(id) ?? []), ...found]);
   }
 
   static fromStored(stored: StoredLibrary): UserLibrary {

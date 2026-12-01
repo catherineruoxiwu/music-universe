@@ -296,4 +296,116 @@ describe('UserLibrary', () => {
     // Creators nobody is credited as any more are not carried along.
     expect(stored.creators.map((c: { id: string }) => c.id)).toEqual(['artist', 'producer']);
   });
+
+  describe('imported again', () => {
+    const parse = (tracks: Record<string, Value>[]) => parseAppleLibrary(libraryXml(tracks)).choices[0].songs;
+    const again = (earlier: UserLibrary, next = songs) => UserLibrary.fromSongs(next, { ...meta(), importedAt: 2 }, earlier);
+
+    /** One, Two and Three, all looked up: with credits, without, and with nothing found. */
+    function lookedUp(): UserLibrary {
+      const library = UserLibrary.fromSongs(songs, meta());
+      library.apply(found('am-PID1', true));
+      library.apply(found('am-PID2', false));
+      library.update('am-PID3', { matchStatus: 'UNMATCHED' });
+      return library;
+    }
+
+    it('keeps everything that was found when the file has not changed', () => {
+      const earlier = lookedUp();
+
+      const library = again(earlier);
+
+      // Nothing is left to ask MusicBrainz about.
+      expect(library.next()).toBeUndefined();
+      expect(library.counts()).toEqual(earlier.counts());
+      expect(library.items).toEqual(earlier.items);
+      const [a, b] = [earlier.toData(), library.toData()];
+      expect(b.credits).toEqual(a.credits);
+      expect(b.genres).toEqual(a.genres);
+      expect([...b.creators.values()]).toEqual([...a.creators.values()]);
+      expect(library.meta.importedAt).toBe(2);
+      expect(earlier.overlap(songs)).toEqual({ kept: 3, toLookUp: 0, dropped: 0 });
+    });
+
+    it('looks up only the songs that were not there before, and lets go of the ones that are gone', () => {
+      const earlier = lookedUp();
+      const next = parse([track(1, 'One', 'A', { Genre: 'Indie Rock' }), track(3, 'Three', 'C'), track(4, 'Four', 'D')]);
+
+      const library = again(earlier, next);
+
+      expect(earlier.overlap(next)).toEqual({ kept: 2, toLookUp: 1, dropped: 1 });
+      expect(library.next()?.id).toBe('am-PID4');
+      expect(library.counts()).toMatchObject({ total: 3, remaining: 1, withCredits: 1, unmatched: 1 });
+      // Two is gone, and so is what was found for it.
+      expect(library.toData().credits.every((c) => c.itemId === 'am-PID1')).toBe(true);
+    });
+
+    it('knows a song again in a file with other ids, by its title, artist and album', () => {
+      const earlier = lookedUp();
+      const next = parse([track(71, 'ONE', 'a', { Genre: 'Rock' }), track(72, 'Two', 'B', { Album: 'Another Album' })]);
+
+      const library = again(earlier, next);
+
+      expect(library.item('am-PID71')).toMatchObject({ title: 'ONE', matchStatus: 'MATCHED', creditsStatus: 'FETCHED', recordingMbid: 'rec-am-PID1' });
+      const data = library.toData();
+      expect(data.credits.map((c) => [c.itemId, c.role])).toEqual([
+        ['am-PID71', 'ARTIST'],
+        ['am-PID71', 'PRODUCER'],
+      ]);
+      // The file's own genre is the new file's; what MusicBrainz said comes along.
+      expect(data.genres).toEqual([
+        { itemId: 'am-PID71', genre: 'rock', level: 'SOURCE', votes: 1 },
+        { itemId: 'am-PID71', genre: 'indie rock', level: 'RECORDING', votes: 3 },
+      ]);
+      // The same title on another album, under an id never seen, is not known to be the same song.
+      expect(library.item('am-PID72')!.matchStatus).toBe('PENDING');
+    });
+
+    it('looks a song up again when its title or artist was edited', () => {
+      const earlier = lookedUp();
+
+      const library = again(earlier, parse([track(1, 'One (Live)', 'A'), track(2, 'Two', 'Someone Else'), track(3, ' three ', 'C')]));
+
+      expect(library.item('am-PID1')!.matchStatus).toBe('PENDING');
+      expect(library.item('am-PID2')!.matchStatus).toBe('PENDING');
+      // Only the spelling changed.
+      expect(library.item('am-PID3')!.matchStatus).toBe('UNMATCHED');
+      expect(library.toData().credits).toEqual([]);
+    });
+
+    it('keeps what the user decided', () => {
+      const earlier = lookedUp();
+      earlier.update('am-PID1', { included: false });
+      earlier.update('am-PID2', { matchMethod: 'user' });
+      earlier.update('am-PID3', { included: false });
+
+      const library = again(earlier);
+
+      expect(library.item('am-PID1')).toMatchObject({ matchStatus: 'MATCHED', included: false });
+      expect(library.item('am-PID2')).toMatchObject({ matchStatus: 'MATCHED', matchMethod: 'user' });
+      expect(library.item('am-PID3')).toMatchObject({ matchStatus: 'UNMATCHED', included: false });
+    });
+
+    it('carries on with a lookup that was half done', () => {
+      const earlier = UserLibrary.fromSongs(songs, meta());
+      earlier.update('am-PID1', { matchStatus: 'MATCHED', matchMethod: 'user', recordingMbid: 'rec', creditsStatus: 'NOT_QUERIED' });
+
+      const library = again(earlier);
+
+      // The match is kept, so only its credits remain to be read.
+      expect(library.next()).toMatchObject({ id: 'am-PID1', matchStatus: 'MATCHED', recordingMbid: 'rec' });
+      expect(earlier.overlap(songs)).toEqual({ kept: 0, toLookUp: 3, dropped: 0 });
+    });
+
+    it('keeps a year that MusicBrainz supplied, unless the file now gives one', () => {
+      const earlier = lookedUp();
+      earlier.update('am-PID1', { year: 2015 });
+      earlier.update('am-PID2', { year: 2015 });
+
+      const library = again(earlier, parse([track(1, 'One', 'A'), track(2, 'Two', 'B', { Year: 1999 })]));
+
+      expect(library.item('am-PID1')!.year).toBe(2015);
+      expect(library.item('am-PID2')!.year).toBe(1999);
+    });
+  });
 });

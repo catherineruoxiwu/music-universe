@@ -1,5 +1,6 @@
 import { TYPICAL_MS } from '../enrich/runner';
 import { ImportError, parseAppleLibrary, type ParsedLibrary } from '../import/appleLibrary';
+import type { Overlap } from '../library/userLibrary';
 import { links, type App, type Page } from './app';
 import { STATUS_COLORS, describeProgress, duration, plural } from './describe';
 import { chip, confirmDialog, h, icon, setChildren, toast } from './dom';
@@ -7,6 +8,16 @@ import { showLibraryStatus, type Status } from './libraryScreen';
 
 const count = (value: number) => value.toLocaleString('en');
 const songs = (value: number) => `${count(value)} ${value === 1 ? 'song' : 'songs'}`;
+
+/** What importing over the library of `total` songs imported before does to it. */
+function describeReplacing(total: number, { dropped }: Overlap): string {
+  const before = `This replaces the library imported before (${songs(total)})`;
+  if (dropped === 0) return `${before}. All of its songs are in this one, so nothing that was found is lost.`;
+  if (dropped === total) return `${before} and everything looked up for it: none of its songs are in this one.`;
+  return dropped === 1
+    ? `${before}. 1 song that is not in this one is removed, with what was found for it.`
+    : `${before}. ${count(dropped)} songs that are not in this one are removed, with what was found for them.`;
+}
 
 /** A button that removes the imported library from this browser, after asking. */
 export function deleteLibraryButton(app: App): HTMLButtonElement {
@@ -135,6 +146,10 @@ export function createImportPage(app: App): Page {
     const { fileName, library, choiceId } = chosen!;
     const choice = library.choices.find((c) => c.id === choiceId) ?? library.choices[0];
     const existing = store.status;
+    // What the library imported before already holds for these songs. Null when there is none.
+    const overlap = store.overlap(choice.songs);
+    const kept = overlap?.kept ?? 0;
+    const toLookUp = choice.songs.length - kept;
 
     const select = h(
       'select',
@@ -162,16 +177,25 @@ export function createImportPage(app: App): Page {
         ? h('label', { class: 'field' }, h('span', null, 'What to import'), h('span', { class: 'select wide' }, select))
         : h('p', null, `${songs(choice.songs.length)} found.`),
       leftOut.length > 0 ? h('p', { class: 'caption' }, `Left out of the file’s entries: ${leftOut.join(', ')}.`) : null,
-      h(
-        'p',
-        { class: 'caption' },
-        `Looking up ${songs(choice.songs.length)} usually takes ${duration(choice.songs.length * TYPICAL_MS)}, because MusicBrainz allows one request a second. ` +
-          'Keep this tab open while it runs. You can pause it, and it carries on from where it stopped if the page is closed.' +
-          (library.choices.length > 1 && choice.songs.length > 1_500 ? ' A playlist is a quicker way to try it out.' : ''),
-      ),
-      existing
-        ? h('p', { class: 'problem' }, `This replaces the library imported before (${songs(existing.counts.total)}) and everything looked up for it.`)
+      kept > 0
+        ? h(
+            'p',
+            { class: 'caption' },
+            toLookUp === 0
+              ? `${kept === 1 ? 'This song was' : `All ${count(kept)} songs were`} looked up before. What was found is kept, and nothing is looked up again.`
+              : `${count(kept)} of these songs ${kept === 1 ? 'was' : 'were'} looked up before and ${kept === 1 ? 'keeps' : 'keep'} what was found.`,
+          )
         : null,
+      toLookUp > 0
+        ? h(
+            'p',
+            { class: 'caption' },
+            `Looking up ${kept === 0 ? songs(toLookUp) : toLookUp === 1 ? 'the other song' : `the other ${songs(toLookUp)}`} usually takes ${duration(toLookUp * TYPICAL_MS)}, because MusicBrainz allows one request a second. ` +
+              'Keep this tab open while it runs. You can pause it, and it carries on from where it stopped if the page is closed.' +
+              (library.choices.length > 1 && toLookUp > 1_500 ? ' A playlist is a quicker way to try it out.' : ''),
+          )
+        : null,
+      existing && overlap ? h('p', { class: overlap.dropped > 0 ? 'problem' : 'caption' }, describeReplacing(existing.counts.total, overlap)) : null,
       h(
         'div',
         { class: 'button-row' },
@@ -185,7 +209,13 @@ export function createImportPage(app: App): Page {
               chosen = null;
               replacing = false;
               render();
-              toast(`Imported ${songs(choice.songs.length)}. Looking up credits…`);
+              toast(
+                toLookUp === 0
+                  ? `Imported ${songs(choice.songs.length)}. All were looked up before.`
+                  : kept > 0
+                    ? `Imported ${songs(choice.songs.length)}. Looking up credits for ${count(toLookUp)} of them…`
+                    : `Imported ${songs(choice.songs.length)}. Looking up credits…`,
+              );
             },
           },
           `Import ${songs(choice.songs.length)}`,
@@ -324,7 +354,7 @@ export function createImportPage(app: App): Page {
         h('h2', null, 'Manage'),
         action(
           'Import another file',
-          'Replaces this library, for example with a fresh export or a different playlist.',
+          'Replaces this library, for example with a fresh export or a different playlist. Songs that are in both are not looked up again.',
           h(
             'button',
             {

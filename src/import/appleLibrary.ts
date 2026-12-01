@@ -15,6 +15,13 @@ export interface ImportedSong {
   addedAt?: number;
 }
 
+/**
+ * What makes two entries the same song when their ids say nothing: a second copy in one file, or
+ * the same song in a file exported from another computer.
+ */
+export const songSignature = (song: { title: string; artist: string; album?: string }): string =>
+  [normalize(song.title), normalize(song.artist), normalize(song.album ?? '')].join('\n');
+
 /** A part of the file that can be imported on its own: the whole library, the favourites, or one playlist. */
 export interface ImportChoice {
   id: string;
@@ -83,7 +90,7 @@ export function parseAppleLibrary(xml: string): ParsedLibrary {
     const inLibrary = track['Playlist Only'] !== true;
 
     // The same song saved twice (a re-download, a second copy) is one song here.
-    const signature = [normalize(title), normalize(artist), normalize(album)].join('\n');
+    const signature = songSignature({ title, artist, album });
     const known = bySignature.get(signature);
     if (known) {
       byTrackId.set(trackId, known);

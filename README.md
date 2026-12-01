@@ -43,7 +43,7 @@ Things to know:
 - **It is slow.** Each song is looked up on MusicBrainz, which allows one request a second. Expect about 3.5–5 seconds a song, so roughly an hour for 1,000 songs. Try a playlist first.
 - **Keep the tab open** while it runs. You can pause and resume, and it carries on from where it stopped after a reload.
 - **Results stay in the browser that made them.** Another browser or device starts from the demo library.
-- **Importing again starts over**, even with the same file ([#1](https://github.com/catherineruoxiwu/music-universe/issues/1)).
+- **Importing again keeps what was found.** Songs that were in the earlier import are not looked up again, so a fresh export only costs the songs added since. Songs that are no longer in the file are removed.
 - Only songs are imported. Videos, podcasts and audiobooks are skipped.
 
 There is no sign-in to Apple Music, Spotify, QQ Music or NetEase Cloud Music.
